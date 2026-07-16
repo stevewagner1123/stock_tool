@@ -1,0 +1,17 @@
+# Your ledger and anything personal — never committed
+data/
+*.db
+*.xlsx
+*.csv
+
+# One-time patch-script backup (script retired 2026-07-15; safe to delete)
+app.py.pre-phase4
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS / editor
+.DS_Store

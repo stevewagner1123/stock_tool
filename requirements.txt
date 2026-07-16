@@ -1,0 +1,10 @@
+# Everything phases 1–7 need — one file, one install:
+#   pip install -r requirements.txt
+pandas>=2.0
+openpyxl>=3.1     # xlsx import (scripts/migrate_sheet.py)
+yfinance>=0.2     # price refresh + snapshots + option chains (stocktool/marketdata.py, optionsdata.py)
+streamlit>=1.35   # UI (app.py only — stocktool/ never imports it)
+plotly>=5.20      # charts
+pytest            # test suite (tests/)
+statsmodels>=0.14 # tests ONLY — the reference our hand-rolled OLS must match
+py_vollib         # tests ONLY — the reference our hand-rolled Black-Scholes must match

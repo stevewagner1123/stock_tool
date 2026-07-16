@@ -1,0 +1,27 @@
+# CI runs the pytest suite on every push/PR. This is safe for a
+# local-first tool because the tests are 100% synthetic: in-memory
+# SQLite, hand-crafted fixtures, zero network, zero personal data
+# (data/ is gitignored and never exists in CI).
+#
+# Deliberately NOT here: the scheduled refresh/backup scripts. Actions
+# can't write back to your private local data/ directory — running them
+# in CI would refresh a database that doesn't exist. Automation for your
+# actual ledger belongs in cron / Task Scheduler on the machine that
+# holds the data (see README "Running the automation").
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: pytest tests/ -v
