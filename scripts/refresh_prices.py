@@ -12,6 +12,9 @@ Design notes, in the repo's own terms:
 * IDEMPOTENT: marketdata.refresh_prices upserts on (ticker, on_date), and
   re-fetching history is legitimate anyway — adj_close is a moving target
   (the Phase 2 lesson).
+* FULL HISTORY by default: a dividend rescales all earlier adj_close
+  values, so refreshing only a recent window would leave older rows on a
+  stale scale. See marketdata.full_history_lookback.
 * RATE-LIMIT AWARE: yfinance scrapes Yahoo; a polite pause between
   tickers (--sleep, default 1s) keeps a nightly cron from looking like
   abuse. Failures are per-ticker and logged, never fatal to the run.
@@ -54,18 +57,22 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true",
                     help="print what would be fetched; write nothing")
-    ap.add_argument("--lookback", type=int, default=400,
-                    help="calendar days of history per ticker (default 400)")
+    ap.add_argument("--lookback", type=int, default=None,
+                    help="calendar days of history per ticker (default: "
+                         "back to the first decision or cached price; a "
+                         "shorter window can leave stale adj_close rows)")
     ap.add_argument("--sleep", type=float, default=1.0,
                     help="pause between tickers, seconds (default 1.0)")
     args = ap.parse_args()
 
     con = init_db()
     tickers = gather_tickers(con)
+    lookback = (args.lookback if args.lookback is not None
+                else marketdata.full_history_lookback(con))
     log(f"{len(tickers)} tickers in scope: {', '.join(tickers)}")
 
     if args.dry_run:
-        log(f"dry run — would fetch {args.lookback} days each, "
+        log(f"dry run — would fetch {lookback} days each, "
             f"{args.sleep}s apart. Nothing written.")
         return 0
 
@@ -74,7 +81,7 @@ def main() -> int:
         if i:
             time.sleep(args.sleep)
         rep = marketdata.refresh_prices(con, [t],
-                                        lookback_days=args.lookback)
+                                        lookback_days=lookback)
         total_rows += rep["rows"]
         if t in rep["failed"]:
             failed.append(t)

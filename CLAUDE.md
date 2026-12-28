@@ -94,7 +94,7 @@ scripts/
   backup_db.py       SQLite .backup() with retention, --dry-run (Phase 7)
 app.py               Streamlit UI — eight screens, described below
 tests/
-  test_ledger.py        10 tests — entry, links, marketdata (network stubbed)
+  test_ledger.py        12 tests — entry, links, marketdata (network stubbed)
   test_performance.py   16 tests — returns.py, counterfactual.py, hand-computable synthetic prices
   test_statistics.py    25 tests — ols.py, hypotheses.py, cross-checked against scipy/statsmodels
   test_factors.py        8 tests — parser + loadings, betas recovered to machine precision
@@ -109,7 +109,7 @@ data/                gitignored — tracker.db lives here (backups under data/ba
 requirements.txt     ONE file for everything (the per-phase files were merged)
 ```
 
-Full suite: **108 tests** (`pytest tests/ -v`).
+Full suite: **110 tests** (`pytest tests/ -v`).
 
 ## Screen-by-screen map of `app.py`
 
@@ -213,7 +213,7 @@ Full suite: **108 tests** (`pytest tests/ -v`).
 
 ```bash
 pip install -r requirements.txt   # one file, covers phases 1-7 + tests
-pytest tests/ -v                  # expect 108 passed
+pytest tests/ -v                  # expect 110 passed
 streamlit run app.py
 
 # automation (all take --dry-run; see README "Running the automation")

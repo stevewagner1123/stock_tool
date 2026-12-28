@@ -17,6 +17,7 @@ here (provable) or it's three lines of glue (readable).
 """
 
 import sqlite3
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -162,3 +163,27 @@ def test_garbage_rejected_before_write(con):
     with pytest.raises(ValueError):
         entry.record_decision(con, ticker="X", action="HOLD", qty=1, price=1)
     assert con.execute("SELECT COUNT(*) c FROM decisions").fetchone()["c"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Refresh window — must cover every cached row, or adj_close goes stale
+# ---------------------------------------------------------------------------
+
+def _days_ago(n):
+    return (date.today() - timedelta(days=n)).isoformat()
+
+
+def test_full_history_lookback_empty_and_recent_use_minimum(con):
+    assert marketdata.full_history_lookback(con) == 400
+    con.execute("INSERT INTO prices VALUES ('SPY',?,1,1)", (_days_ago(5),))
+    assert marketdata.full_history_lookback(con) == 400
+
+
+def test_full_history_lookback_reaches_earliest_row(con):
+    con.execute("""INSERT INTO decisions (decided_on,ticker,action,qty,price)
+                   VALUES (?,'AAA','BUY',1,1)""", (_days_ago(900),))
+    assert marketdata.full_history_lookback(con) == 910
+    # A cached price older than the first trade must be re-fetched too, but
+    # unpadded, or every run would push the window further back.
+    con.execute("INSERT INTO prices VALUES ('SPY',?,1,1)", (_days_ago(1000),))
+    assert marketdata.full_history_lookback(con) == 1000

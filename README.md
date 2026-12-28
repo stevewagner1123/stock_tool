@@ -34,7 +34,7 @@ python scripts/migrate_sheet.py /path/to/your_export.xlsx
 # Rebuild lots/closures and print the ledger report
 python scripts/verify.py
 
-pytest tests/ -v                  # 108 passed
+pytest tests/ -v                  # 110 passed
 streamlit run app.py              # the UI
 ```
 

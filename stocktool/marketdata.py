@@ -89,6 +89,28 @@ def refresh_prices(
     return report
 
 
+def full_history_lookback(con: sqlite3.Connection, minimum: int = 400) -> int:
+    """Days of lookback that re-fetch EVERY row the cache could hold.
+
+    Why not just the recent past? A dividend rescales the whole adj_close
+    history before it. Refresh only a recent window and the older rows keep
+    the old scale, leaving a fake price jump at the window's edge that
+    leaks into any return computed across it.
+
+    Covers the oldest cached price, and the first decision plus 10 days so
+    that a first trade near a weekend or holiday still has a prior close.
+    The cached date gets NO padding: each run would then fetch older rows
+    than the last, and the window would creep back forever.
+    """
+    def days_since(sql: str) -> int:
+        first = con.execute(sql).fetchone()[0]
+        return (date.today() - date.fromisoformat(first)).days if first else 0
+
+    return max(minimum,
+               days_since("SELECT MIN(decided_on) FROM decisions") + 10,
+               days_since("SELECT MIN(on_date) FROM prices"))
+
+
 def latest_cached(con: sqlite3.Connection, ticker: str) -> sqlite3.Row | None:
     return con.execute(
         """SELECT on_date, close, adj_close FROM prices
