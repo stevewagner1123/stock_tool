@@ -237,7 +237,10 @@ elif page == "Portfolio":
     st.header("Portfolio")
     if st.button("↻ Refresh prices (yfinance)"):
         with st.spinner("Fetching daily history…"):
-            rep = marketdata.refresh_prices(con, marketdata.open_tickers(con))
+            # Full window: a partial one leaves older adj_close rows stale.
+            rep = marketdata.refresh_prices(
+                con, marketdata.open_tickers(con),
+                lookback_days=marketdata.full_history_lookback(con))
         st.toast(f"Updated {len(rep['ok'])} tickers ({rep['rows']} rows)."
                  + (f" Failed: {', '.join(rep['failed'])}" if rep["failed"] else ""))
 
@@ -983,7 +986,9 @@ signal** — nothing on this screen recommends a trade.""")
                             "expiry — this is the slow one)…"):
                 crep = OD.refresh_chain(con, otkr)
                 erep = OD.refresh_earnings(con, otkr)
-                prep = marketdata.refresh_prices(con, [otkr])
+                prep = marketdata.refresh_prices(
+                    con, [otkr],
+                    lookback_days=marketdata.full_history_lookback(con))
             bits = []
             bits.append(f"chain: {crep['rows']} quotes / "
                         f"{crep['expiries']} expiries"
