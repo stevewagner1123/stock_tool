@@ -473,23 +473,39 @@ opinion, and grading it as one is how stats lie (design rule #4)."""
         with st.expander("How rotations are graded"):
             st.markdown(
                 """Your founding insight, as a number: for each **confirmed**
-sell→destination link, the destination's return since the rotation minus
-the sold ticker's return since the rotation. Positive = the money moved
+sell, the destination's return since the rotation minus the sold ticker's
+return since the rotation. A sell that funded several things is graded
+**once**, on the dollar-weighted return: Σ(amount × return) / Σ amount. Positive = the money moved
 to a better home. CASH counts as 0% (interest ignored — flagged, not
 hidden). EXTERNAL rows aren't here: that money left investing and only
-gets the timing grade in the Sells tab."""
+gets the timing grade in the Sells tab.
+
+**Failure modes**: a split with no dollar amounts is refused, not guessed.
+**Est. split** means the amounts were divided up by what each buy cost, so
+the weights are approximate. Sells made on the same day into the same buys
+are really one decision, so the count below overstates how much evidence
+you have."""
             )
+        for key, why in [
+            ("unsized_splits", "went to several places with no dollar amounts"),
+            ("amount_mismatch", "have amounts that don't add up to the sale"),
+            ("partly_reviewed", "have links still waiting for review"),
+            ("skipped", "are missing prices"),
+        ]:
+            if rc[key]:
+                st.caption(f"Not graded: {rc[key]} sell(s) that {why}.")
         if rc["rows"]:
             df = pd.DataFrame(rc["rows"])
             st.dataframe(pd.DataFrame({
                 "Date": df["date"], "Sold": df["sold"], "Into": df["dest"],
                 "$ routed": df["amount"].round(0),
+                "Est. split": df["estimated"],
                 "Dest since %": (df["dest_ret"] * 100).round(1),
                 "If held %": (df["stay_ret"] * 100).round(1),
                 "Rotation alpha %": (df["rotation_alpha"] * 100).round(1),
             }), width="stretch", hide_index=True)
             wins = (df["rotation_alpha"] > 0).sum()
-            st.metric("Rotations that beat staying put",
+            st.metric("Sells whose proceeds beat staying put",
                       f"{wins} of {len(df)}")
         else:
             st.info("No confirmed rotations with price coverage yet.")

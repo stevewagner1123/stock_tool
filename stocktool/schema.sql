@@ -141,6 +141,8 @@ CREATE TABLE IF NOT EXISTS proceeds_links (
     amount           REAL,                         -- dollars routed; NULL = all
     confidence       TEXT NOT NULL DEFAULT 'CONFIRMED'
                      CHECK (confidence IN ('CONFIRMED','INFERRED','UNKNOWN')),
+    amount_estimated INTEGER NOT NULL DEFAULT 0,   -- 1 = amount was apportioned
+                                                   -- (e.g. by buy cost), not known
     CHECK (destination_kind != 'DECISION' OR dest_decision_id IS NOT NULL)
 );
 

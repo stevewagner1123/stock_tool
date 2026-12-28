@@ -102,9 +102,11 @@ def resolve_link(
     destination_kind: str,
     dest_decision_id: int | None = None,
     amount: float | None = None,
+    estimated: bool = False,
 ) -> None:
     """Confirm (or correct) one link. This is the moment a guess becomes
-    evidence — after this, the rotation scorecard is allowed to use it."""
+    evidence — after this, the rotation scorecard is allowed to use it.
+    `estimated` marks an amount that was apportioned rather than known."""
     if destination_kind not in VALID_KINDS:
         raise ValueError(f"destination_kind must be one of {VALID_KINDS}")
     if destination_kind == "DECISION" and dest_decision_id is None:
@@ -114,9 +116,10 @@ def resolve_link(
     con.execute(
         """UPDATE proceeds_links
            SET destination_kind=?, dest_decision_id=?, amount=?,
+               amount_estimated=?,
                confidence='CONFIRMED'
            WHERE id=?""",
-        (destination_kind, dest_decision_id, amount, link_id),
+        (destination_kind, dest_decision_id, amount, int(estimated), link_id),
     )
     con.commit()
 
@@ -127,16 +130,19 @@ def add_link(
     destination_kind: str,
     dest_decision_id: int | None = None,
     amount: float | None = None,
+    estimated: bool = False,
 ) -> int:
     """Extra link row for split proceeds (one sell funding several buys)."""
     if destination_kind not in VALID_KINDS:
         raise ValueError(f"destination_kind must be one of {VALID_KINDS}")
     cur = con.execute(
         """INSERT INTO proceeds_links
-           (sell_decision_id, destination_kind, dest_decision_id, amount, confidence)
-           VALUES (?,?,?,?,'CONFIRMED')""",
+           (sell_decision_id, destination_kind, dest_decision_id, amount,
+            amount_estimated, confidence)
+           VALUES (?,?,?,?,?,'CONFIRMED')""",
         (sell_decision_id, destination_kind,
-         dest_decision_id if destination_kind == "DECISION" else None, amount),
+         dest_decision_id if destination_kind == "DECISION" else None,
+         amount, int(estimated)),
     )
     con.commit()
     return cur.lastrowid

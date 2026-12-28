@@ -30,5 +30,11 @@ def init_db(db_path: Path = None) -> sqlite3.Connection:
     every CREATE in schema.sql uses IF NOT EXISTS."""
     con = connect(db_path)
     con.executescript(SCHEMA_PATH.read_text())
+    # IF NOT EXISTS skips tables that already exist, so a column added to
+    # schema.sql later never reaches an older tracker.db. Add it here.
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(proceeds_links)")}
+    if "amount_estimated" not in cols:
+        con.execute("""ALTER TABLE proceeds_links
+                       ADD COLUMN amount_estimated INTEGER NOT NULL DEFAULT 0""")
     con.commit()
     return con

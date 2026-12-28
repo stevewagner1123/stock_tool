@@ -167,6 +167,66 @@ def test_rotation_scorecard_confirmed_only(con):
     assert rc2["rows"] == [] and rc2["pending_links"] == 1
 
 
+def _seed_split(con, links, proceeds_qty=10):
+    """Sell 10 X @ $10 = $100. Since then X +10%, A +50%, B -20%."""
+    con.executemany(
+        """INSERT INTO decisions (id,decided_on,ticker,action,qty,price)
+           VALUES (?,'2026-01-05',?,?,?,10)""",
+        [(1, "X", "SELL", proceeds_qty), (2, "A", "BUY", 1),
+         (3, "B", "BUY", 1)])
+    for t, end in [("X", 110), ("A", 150), ("B", 80), ("SPY", 100)]:
+        con.execute("INSERT INTO prices VALUES (?,'2026-01-05',100,100)", (t,))
+        con.execute("INSERT INTO prices VALUES (?,'2026-02-05',?,?)",
+                    (t, end, end))
+    con.executemany(
+        """INSERT INTO proceeds_links (sell_decision_id,destination_kind,
+             dest_decision_id,amount,amount_estimated,confidence)
+           VALUES (1,?,?,?,?,?)""", links)
+
+
+def test_rotation_split_is_one_dollar_weighted_row(con):
+    _seed_split(con, [("DECISION", 2, 60, 1, "CONFIRMED"),
+                      ("DECISION", 3, 20, 1, "CONFIRMED"),
+                      ("CASH", None, 20, 0, "CONFIRMED")])
+    rc = CF.rotation_scorecard(con)
+    assert len(rc["rows"]) == 1
+    row = rc["rows"][0]
+    # (60*.5 + 20*-.2 + 20*0) / 100 = +26%; X did +10% -> +16pp
+    assert row["dest_ret"] == pytest.approx(0.26)
+    assert row["rotation_alpha"] == pytest.approx(0.16)
+    assert row["amount"] == pytest.approx(100) and row["estimated"]
+
+
+def test_rotation_external_dollars_carry_no_weight(con):
+    _seed_split(con, [("DECISION", 2, 40, 0, "CONFIRMED"),
+                      ("EXTERNAL", None, 60, 0, "CONFIRMED")])
+    row = CF.rotation_scorecard(con)["rows"][0]
+    assert row["dest_ret"] == pytest.approx(0.50)   # only the $40 in A
+    assert row["amount"] == pytest.approx(40) and not row["estimated"]
+
+
+@pytest.mark.parametrize("links,reason", [
+    ([("DECISION", 2, None, 0, "CONFIRMED"),
+      ("DECISION", 3, 50, 0, "CONFIRMED")], "unsized_splits"),
+    ([("DECISION", 2, 100, 0, "CONFIRMED"),
+      ("DECISION", 3, 100, 0, "CONFIRMED")], "amount_mismatch"),
+    ([("DECISION", 2, 50, 0, "CONFIRMED"),
+      ("DECISION", 3, 50, 0, "INFERRED")], "partly_reviewed"),
+])
+def test_rotation_refuses_and_counts_bad_splits(con, links, reason):
+    _seed_split(con, links)
+    rc = CF.rotation_scorecard(con)
+    assert rc["rows"] == [] and rc[reason] == 1
+
+
+def test_rotation_missing_destination_price_skips_whole_sell(con):
+    _seed_split(con, [("DECISION", 2, 50, 0, "CONFIRMED"),
+                      ("DECISION", 3, 50, 0, "CONFIRMED")])
+    con.execute("DELETE FROM prices WHERE ticker='B'")
+    rc = CF.rotation_scorecard(con)
+    assert rc["rows"] == [] and rc["skipped"] == 1
+
+
 def test_conviction_calibration_counts_n(con):
     rows = [
         {"conviction": 3, "alpha": 0.10, "forced": False},

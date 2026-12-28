@@ -18,6 +18,7 @@ dollars. Three counterfactuals cover the decision space:
   ROTATION    : for a CONFIRMED sell->buy link, destination's return
                 since the rotation vs the sold ticker's return since the
                 rotation. Positive = the money moved to a better home.
+                Split sells are graded once, weighted by dollars.
                 This is the "no decision in a vacuum" requirement, now a
                 number.
 
@@ -165,46 +166,94 @@ def grade_sells(con: sqlite3.Connection) -> dict:
 # ---------------------------------------------------------------------------
 
 def rotation_scorecard(con: sqlite3.Connection) -> dict:
-    """Grade each confirmed rotation: destination vs staying put, from the
-    rotation date to today. CASH destinations count as 0% return — an
-    approximation (ignores interest) flagged in the row, not hidden."""
+    """Grade each sell ONCE: where its money went vs staying put, from the
+    rotation date to today.
+
+    A sell that funded several things gets the dollar-weighted return of its
+    destinations:   dest_ret = sum(amount_i * ret_i) / sum(amount_i)
+    Why weight: $30 in a loser and $830 in a winner is not a coin flip, and
+    one row per destination would let a single split count many times.
+
+    CASH counts as 0% (ignores interest). EXTERNAL dollars left investing,
+    so they carry no weight; a sell that went entirely EXTERNAL has no row.
+
+    Refused and counted, never guessed:
+      unsized_splits    several destinations, at least one with no amount
+      amount_mismatch   amounts don't add up to the sale (off by > 1%)
+      partly_reviewed   some, but not all, of the sell's links confirmed
+      skipped           price missing for the sold or a destination ticker
+    """
     asof = latest_date(con)
-    rows, skipped = [], 0
-    pending = con.execute(
+    out = {"rows": [], "skipped": 0, "unsized_splits": 0,
+           "amount_mismatch": 0, "partly_reviewed": 0, "asof": asof}
+    out["pending_links"] = con.execute(
         "SELECT COUNT(*) c FROM proceeds_links WHERE confidence!='CONFIRMED'"
     ).fetchone()["c"]
+
+    sells: dict[int, list[sqlite3.Row]] = {}
     for r in con.execute(
-        """SELECT p.destination_kind, p.amount,
+        """SELECT p.sell_decision_id AS sell_id, p.destination_kind AS kind,
+                  p.amount, p.amount_estimated, p.confidence,
                   s.decided_on, s.ticker AS sold, s.qty*s.price AS proceeds,
                   b.ticker AS dest
            FROM proceeds_links p
            JOIN decisions s ON s.id = p.sell_decision_id
            LEFT JOIN decisions b ON b.id = p.dest_decision_id
-           WHERE p.confidence='CONFIRMED' AND s.is_real=1
-           ORDER BY s.decided_on"""
+           WHERE s.is_real=1
+           ORDER BY s.decided_on, s.id, p.id"""
     ):
-        if r["destination_kind"] == "EXTERNAL":
+        sells.setdefault(r["sell_id"], []).append(r)
+
+    for ls in sells.values():
+        confirmed = [r for r in ls if r["confidence"] == "CONFIRMED"]
+        if not confirmed:
+            continue  # already reported through pending_links
+        if len(confirmed) < len(ls):
+            out["partly_reviewed"] += 1
+            continue
+        if all(r["kind"] == "EXTERNAL" for r in ls):
             continue  # money left investing; timing-only, graded in sells
-        if not asof:
-            skipped += 1
+
+        first = ls[0]
+        proceeds = first["proceeds"]
+        if len(ls) > 1 and any(r["amount"] is None for r in ls):
+            out["unsized_splits"] += 1
             continue
-        stay = window_return(con, r["sold"], r["decided_on"], asof)
-        if r["destination_kind"] == "CASH":
-            dest_ret, dest_label = 0.0, "CASH (0% approx.)"
-        else:
-            dest_ret = window_return(con, r["dest"], r["decided_on"], asof)
-            dest_label = r["dest"]
-        if stay is None or dest_ret is None:
-            skipped += 1
+        # A lone link with no amount means "all of it".
+        amounts = [proceeds if r["amount"] is None else r["amount"]
+                   for r in ls]
+        if abs(sum(amounts) - proceeds) > 0.01 * proceeds:
+            out["amount_mismatch"] += 1
             continue
-        rows.append({
-            "date": r["decided_on"], "sold": r["sold"], "dest": dest_label,
-            "amount": r["amount"] or r["proceeds"],
+
+        stay = (window_return(con, first["sold"], first["decided_on"], asof)
+                if asof else None)
+        parts = []
+        for r, amt in zip(ls, amounts):
+            if r["kind"] == "EXTERNAL":
+                continue
+            cash = r["kind"] == "CASH"
+            ret = 0.0 if cash else (
+                window_return(con, r["dest"], r["decided_on"], asof)
+                if asof else None)
+            parts.append({"dest": "CASH (0% approx.)" if cash else r["dest"],
+                          "amount": amt, "ret": ret})
+        invested = sum(p["amount"] for p in parts)
+        if stay is None or any(p["ret"] is None for p in parts) \
+                or invested <= 0:
+            out["skipped"] += 1
+            continue
+        dest_ret = sum(p["amount"] * p["ret"] for p in parts) / invested
+        out["rows"].append({
+            "date": first["decided_on"], "sold": first["sold"],
+            "dest": parts[0]["dest"] if len(parts) == 1 else " + ".join(
+                f"{p['dest']} ${p['amount']:,.0f}" for p in parts),
+            "parts": parts, "amount": invested,
+            "estimated": any(r["amount_estimated"] for r in ls),
             "dest_ret": dest_ret, "stay_ret": stay,
             "rotation_alpha": dest_ret - stay,
         })
-    return {"rows": rows, "skipped": skipped,
-            "pending_links": pending, "asof": asof}
+    return out
 
 
 # ---------------------------------------------------------------------------

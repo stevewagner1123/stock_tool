@@ -187,3 +187,20 @@ def test_full_history_lookback_reaches_earliest_row(con):
     # unpadded, or every run would push the window further back.
     con.execute("INSERT INTO prices VALUES ('SPY',?,1,1)", (_days_ago(1000),))
     assert marketdata.full_history_lookback(con) == 1000
+
+
+def test_init_db_adds_estimate_flag_to_older_database(tmp_path):
+    """A tracker.db from before the column existed gains it, rows intact."""
+    from stocktool.db import connect, init_db
+    path = tmp_path / "old.db"
+    old = connect(path)
+    old.executescript(SCHEMA)
+    old.execute("ALTER TABLE proceeds_links DROP COLUMN amount_estimated")
+    sell = _seed_sell_with_inferred_link(old)
+    old.commit()
+    old.close()
+    for _ in range(2):                      # second open must be a no-op
+        c = init_db(path)
+        assert c.execute("SELECT amount_estimated e FROM proceeds_links"
+                         ).fetchone()["e"] == 0
+        c.close()
